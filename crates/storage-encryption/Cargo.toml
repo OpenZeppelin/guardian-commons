@@ -1,0 +1,22 @@
+[package]
+name = "guardian-storage-encryption"
+version = "0.1.0"
+description = "AES-256-GCM envelope encryption of JSON storage payloads with record-bound AAD, key rotation and a store-level encryption marker"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+guardian-secret.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true

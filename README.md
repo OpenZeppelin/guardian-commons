@@ -7,6 +7,7 @@ for what may be added here.
 |---|---|
 | `guardian-secret` | Secret wrappers (`FixedKey`, `SecretBytes`, `SecretString`, `CredentialUrl`): redacted `Debug`, no `Display` or serde, zeroed on drop, constant-time equality; plus `ct_eq` and `session_digest` |
 | `guardian-pg-tls` | Postgres TLS policy: `sslmode` parsing that refuses plaintext fallback and path-specific settings, URL rewriting for the libpq and tokio-postgres paths, rustls client config. No diesel types; each product keeps its own connector |
+| `guardian-storage-encryption` | AES-256-GCM envelope encryption of JSON payloads bound to record identity through AAD bytes the caller builds; key provider with rotation (dev key, key document, owner-only key file); store-level encryption marker and startup guard. Fetching keys from AWS and wrapping a storage backend stay in each product |
 
 ## Using a crate
 
