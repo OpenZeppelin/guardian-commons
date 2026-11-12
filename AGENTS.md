@@ -1,0 +1,33 @@
+# Agent instructions for guardian-commons
+
+Small Rust crates shared by `guardian` and `guardian-coordinator`. Consumers
+take them as git dependencies pinned to a tag.
+
+## The rule for adding code
+
+Code belongs here only if all three hold:
+
+1. A bug in it is a security incident.
+2. It works unchanged in every consuming project (no per-project edits).
+3. Its public API exposes no domain or framework types: no Miden, Stellar,
+   EVM, axum, tonic or diesel types.
+
+Reject any addition that fails one of them. Such code stays a copy in each
+project, recorded in that project's `PROVENANCE.md`.
+
+Known exclusions: HTTP middleware (body limit, client IP, CORS, rate limit),
+error envelopes, metrics export, logging setup, migration runners, chain and
+RPC clients, and anything a crates.io-published Guardian SDK needs (a
+crates.io crate cannot depend on a git repo).
+
+## Repo rules
+
+- One crate per concern under `crates/`, so a consumer pulls only what it needs.
+- Toolchain matches the products: edition 2024, Rust 1.98.1.
+- License AGPL-3.0-only; record where copied code came from in `PROVENANCE.md`.
+- Tests live with the code. No test may need a product repo.
+- Each crate is versioned on its own. Release by tagging `<crate>-vX.Y.Z`
+  (for example `secret-v0.1.0`).
+- Not published to crates.io.
+- Before a change: `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
