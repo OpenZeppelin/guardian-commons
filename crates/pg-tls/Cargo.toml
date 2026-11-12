@@ -1,0 +1,15 @@
+[package]
+name = "guardian-pg-tls"
+version = "0.1.0"
+description = "Postgres TLS policy: sslmode parsing, per-path URL rewriting and rustls client config"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+percent-encoding.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+url.workspace = true

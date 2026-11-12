@@ -1,0 +1,14 @@
+# Provenance of code copied from Guardian
+
+Code copied from [Guardian](https://github.com/OpenZeppelin/guardian) stays under
+Guardian's license, AGPL-3.0 (`LICENSE`, copied from Guardian at `c8621dc5`).
+Each row records where a file came from and how it changed, so that security
+fixes in Guardian can be checked against this copy.
+
+| File here | Guardian source | Guardian commit | Change |
+|---|---|---|---|
+| `LICENSE` | `LICENSE` | `c8621dc5` | none |
+| `crates/secret/src/{ct,digest,wrappers}.rs` | `crates/server/src/secret/{ct,digest,wrappers}.rs` | `c8621dc5` | `pub(crate)` made `pub`; `is_empty` added to `SecretBytes` and `SecretString`. Taken from guardian-coordinator `crates/network-api/src/secret/` |
+| `crates/secret/src/lib.rs` | `crates/server/src/secret/mod.rs` | `c8621dc5` | re-exports made `pub`; doc wording |
+| `crates/secret/src/tests.rs` | `crates/server/src/secret/tests.rs` | `c8621dc5` | DTO assertions left out (they name product types) |
+| `crates/pg-tls/src/lib.rs` | `crates/server/src/storage/postgres.rs` (`TlsPlan`, `parse_tls_plan`, `rebuild_url`, `normalized_sync_url`, `sanitized_async_url`, `load_root_store`, `ChainOnlyVerifier`, `build_tls_client_config`) | `ef350b2d` | renamed to `libpq_url`, `async_url`, `client_config`; also refuses `sslcert`, `sslkey`, `sslcrl`, `sslnegotiation`, `hostaddr`, `host`/`port` parameters, hostless URLs and `PG*` variables that only libpq reads; `require` without a CA still accepts any certificate but checks handshake signatures; error messages name "the database URL" instead of an env var. Taken from guardian-coordinator `crates/core/src/storage/tls.rs`; the diesel connector stays in each product |
