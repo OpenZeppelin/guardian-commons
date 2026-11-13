@@ -1,0 +1,55 @@
+[[scenario]]
+id = "det-pass"
+title = "passes and saves a value"
+profile = "deterministic"
+sdk = "ts"
+actions = ["ok", "save"]
+step_budget = "5s"
+required = true
+
+[[scenario]]
+id = "det-product"
+title = "fails as the product"
+profile = "deterministic"
+sdk = "ts"
+actions = ["boom"]
+step_budget = "5s"
+required = false
+
+[[scenario]]
+id = "det-env"
+title = "taken by the environment"
+profile = "deterministic"
+sdk = "ts"
+actions = ["network-down"]
+step_budget = "5s"
+required = true
+
+[[scenario]]
+id = "det-unknown-action"
+title = "names an action the driver lacks"
+profile = "deterministic"
+sdk = "ts"
+actions = ["missing"]
+step_budget = "5s"
+required = false
+
+[[scenario]]
+id = "det-slow"
+title = "exceeds its budget"
+profile = "deterministic"
+sdk = "ts"
+actions = ["slow"]
+step_budget = "100ms"
+required = false
+
+[[scenario]]
+id = "det-pass-restart"
+title = "reads the value after a restart"
+profile = "deterministic"
+sdk = "ts"
+phase = "post-restart"
+restart_of = "det-pass"
+actions = ["load"]
+step_budget = "5s"
+required = true

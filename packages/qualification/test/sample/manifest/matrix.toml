@@ -1,0 +1,10 @@
+not_covered = ["everything real"]
+
+[[network]]
+name = "local"
+profile = "deterministic"
+
+[[pair]]
+network = "local"
+sdk = "ts"
+availability = "available"

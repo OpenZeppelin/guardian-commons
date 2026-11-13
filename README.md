@@ -9,6 +9,10 @@ for what may be added here.
 | `guardian-pg-tls` | Postgres TLS policy: `sslmode` parsing that refuses plaintext fallback and path-specific settings, URL rewriting for the libpq and tokio-postgres paths, rustls client config. No diesel types; each product keeps its own connector |
 | `guardian-storage-encryption` | AES-256-GCM envelope encryption of JSON payloads bound to record identity through AAD bytes the caller builds; key provider with rotation (dev key, key document, owner-only key file); store-level encryption marker and startup guard. Fetching keys from AWS and wrapping a storage backend stay in each product |
 
+Qualification: `packages/qualification` (`@openzeppelin/guardian-qualification`)
+and `qualification/stack/lib` hold the shared qualification mechanism; see
+[`qualification/README.md`](qualification/README.md).
+
 ## Using a crate
 
 ```toml
