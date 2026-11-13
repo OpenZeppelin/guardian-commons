@@ -1,11 +1,12 @@
 # Agent instructions for guardian-commons
 
-Small Rust crates shared by `guardian` and `guardian-coordinator`. Consumers
-take them as git dependencies pinned to a tag.
+Code shared by `guardian` and `guardian-coordinator`:
+small Rust crates under `crates/`, and the qualification mechanism under
+`packages/qualification` and `qualification/`.
 
-## The rule for adding code
+## The rule for adding runtime code
 
-Code belongs here only if all three hold:
+Code under `crates/` belongs here only if all three hold:
 
 1. A bug in it is a security incident.
 2. It works unchanged in every consuming project (no per-project edits).
@@ -19,6 +20,20 @@ Known exclusions: HTTP middleware (body limit, client IP, CORS, rate limit),
 error envelopes, metrics export, logging setup, migration runners, chain and
 RPC clients, and anything a crates.io-published Guardian SDK needs (a
 crates.io crate cannot depend on a git repo).
+
+## The rule for adding qualification code
+
+Code under `packages/qualification` and `qualification/` belongs here only if
+every product reads it the same way: the manifest format, outcome and
+classification rules, the claim, the run report, the vitest runner and the
+stack helpers. Scenarios, actions, fixtures, networks and a product's `run.sh`
+stay in the product. A change to a rule changes every product's verdicts, so
+it needs a test that shows the old and the new reading.
+
+The package is TypeScript run directly by Node (22.18 or newer) and vitest:
+erasable syntax only, relative imports with the `.ts` extension, no build step.
+Before a change: `npm ci`, `npm run typecheck` and `npm test` in
+`packages/qualification`, and `qualification/stack/tests/harness-test.sh`.
 
 ## Repo rules
 
