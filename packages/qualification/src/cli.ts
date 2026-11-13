@@ -1,17 +1,19 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { loadManifest, selectScenarios } from './manifest.ts';
 import { buildResult } from './outcome.ts';
 import { buildRunResult, EXIT, exitCode, readLegResults, summarize, writeLegResults } from './report.ts';
-import type { Phase, Profile, Trigger } from './types.ts';
+import type { Phase, Profile, RunResult, Trigger } from './types.ts';
 
 const USAGE = `usage:
   guardian-qualification validate --manifest DIR
   guardian-qualification scenarios --manifest DIR --profile P --network N --sdk S [--phase P] [--scenario ID]...
   guardian-qualification block --manifest DIR --profile P --network N --sdk S --run-id ID --results DIR --reason TEXT
       [--phase P] [--scenario ID]...
+  guardian-qualification expect --report FILE --scenario ID --network N [--phase P]
+      --outcome O [--classification C] [--reason REGEX]
   guardian-qualification report --manifest DIR --product NAME --run-id ID --results DIR --out FILE
       --profile P --network N [--network N]... --image-digest D --image-revision R
       [--pairing branch|published] [--trigger T] [--started-at ISO] [--filtered]`;
@@ -46,9 +48,13 @@ export function main(argv: readonly string[]): number {
       'started-at': { type: 'string' },
       filtered: { type: 'boolean' },
       reason: { type: 'string' },
+      report: { type: 'string' },
+      outcome: { type: 'string' },
+      classification: { type: 'string' },
     },
     strict: true,
   });
+  if (command === 'expect') return expectResult(values);
   const manifest = loadManifest(need(values, 'manifest'));
   switch (command) {
     case 'validate':
@@ -140,6 +146,44 @@ export function main(argv: readonly string[]): number {
     default:
       throw new UsageError(`unknown command '${command ?? ''}'`);
   }
+}
+
+/**
+ * Checks one scenario's verdict in a run result. A negative control uses it:
+ * with a deliberate defect in the build, the named scenario must fail with the
+ * named classification and reason, or the suite does not detect that defect.
+ */
+function expectResult(values: Record<string, unknown>): number {
+  const run = JSON.parse(readFileSync(need(values, 'report'), 'utf8')) as RunResult;
+  const scenario = (values.scenario as string[] | undefined)?.[0];
+  if (!scenario) throw new UsageError('expect needs --scenario');
+  const network = (values.network as string[] | undefined)?.[0];
+  if (!network) throw new UsageError('expect needs --network');
+  const phase = (values.phase as string | undefined) ?? 'main';
+  const result = run.scenario_results.find(
+    (r) => r.scenario_id === scenario && r.network === network && r.phase === phase,
+  );
+  if (!result) {
+    console.error(`${scenario} (${network}, ${phase}) did not run`);
+    return EXIT.setup;
+  }
+  const problems: string[] = [];
+  const outcome = need(values, 'outcome');
+  if (result.outcome !== outcome) problems.push(`outcome ${result.outcome}, expected ${outcome}`);
+  const classification = values.classification as string | undefined;
+  if (classification && result.classification !== classification) {
+    problems.push(`classification ${result.classification ?? 'none'}, expected ${classification}`);
+  }
+  const reason = values.reason as string | undefined;
+  if (reason && !new RegExp(reason).test(result.reason ?? '')) {
+    problems.push(`reason '${result.reason ?? ''}' does not match /${reason}/`);
+  }
+  if (problems.length > 0) {
+    console.error(`${scenario}: ${problems.join('; ')}`);
+    return EXIT.product;
+  }
+  console.log(`${scenario}: ${result.outcome}${result.classification ? ` [${result.classification}]` : ''}: ${result.reason ?? ''}`);
+  return EXIT.success;
 }
 
 export function run(argv: readonly string[]): number {

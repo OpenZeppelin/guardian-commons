@@ -44,11 +44,18 @@ describe('a driver leg and the report', () => {
     expect(by['det-pass-restart/post-restart']?.outcome).toBe('passed');
     expect(by['det-product/main']).toMatchObject({ outcome: 'failed', classification: 'product' });
     expect(by['det-env/main']).toMatchObject({ outcome: 'failed', classification: 'environment' });
+    expect(by['det-own-server-down/main']).toMatchObject({ outcome: 'failed', classification: 'product' });
     expect(by['det-unknown-action/main']).toMatchObject({ outcome: 'failed', classification: 'setup' });
     expect(by['det-slow/main']).toMatchObject({ outcome: 'failed', classification: 'product' });
     expect(by['det-slow/main']?.reason).toMatch(/exceeded its step budget of 100ms/);
     expect(run.qualification_claim).toBe('partial');
     expect(run.unmet_required.map((e) => e.scenario_id)).toEqual(['det-env']);
+
+    const check = (args: string[]) => cli(['expect', '--report', report, '--network', 'local', ...args]).status;
+    expect(check(['--scenario', 'det-product', '--outcome', 'failed', '--classification', 'product', '--reason', 'got 1'])).toBe(0);
+    expect(check(['--scenario', 'det-product', '--outcome', 'failed', '--reason', 'got 3'])).toBe(1);
+    expect(check(['--scenario', 'det-pass', '--outcome', 'failed'])).toBe(1);
+    expect(check(['--scenario', 'det-nope', '--outcome', 'failed'])).toBe(2);
   });
 
   it('records a network that never came up as environment_blocked', () => {
@@ -72,7 +79,7 @@ describe('a driver leg and the report', () => {
   });
 
   it('validates a manifest and refuses bad usage', () => {
-    expect(cli(['validate', '--manifest', manifest]).stdout).toMatch(/manifest valid: 6 scenarios/);
+    expect(cli(['validate', '--manifest', manifest]).stdout).toMatch(/manifest valid: 7 scenarios/);
     expect(cli(['report', '--manifest', manifest]).status).toBe(4);
     expect(cli(['nope', '--manifest', manifest]).status).toBe(4);
     expect(cli(['validate', '--bogus']).status).toBe(4);
