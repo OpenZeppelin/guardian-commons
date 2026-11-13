@@ -41,6 +41,15 @@ live in guardian-commons and each project owns its scenarios. Read
    `setupFailure`, `environmentBlocked` or `skipped` only when that is true.
 3. Validate the manifest, run the scenario alone, then the profile.
 
+## Negative controls
+
+A business-rule scenario is not done until a control shows it fails when the
+rule is broken: a patch that breaks the rule, run against an image built from a
+throwaway copy, with `guardian-qualification expect` requiring a
+`failed` / `product` verdict that names the rule. When a rule is enforced in two
+places, the patch must break both, or it is not a defect. A `MISSED` control
+means the scenario needs sharpening, not that the control should go.
+
 ## Changing the shared rules
 
 A change in `packages/qualification` changes every project's verdicts. Add a

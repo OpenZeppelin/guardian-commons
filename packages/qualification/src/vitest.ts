@@ -6,6 +6,7 @@ import { afterAll, describe, it } from 'vitest';
 import { parseBudget } from './duration.ts';
 import { loadManifest, selectScenarios } from './manifest.ts';
 import { blocksConclusion, buildResult, classifyError, DEFAULT_ENVIRONMENT_PATTERNS, setupFailure } from './outcome.ts';
+import type { Classified } from './outcome.ts';
 import { writeLegResults } from './report.ts';
 import type { Phase, Profile, Scenario, ScenarioResult } from './types.ts';
 
@@ -42,6 +43,14 @@ export interface QualificationOptions<C> {
   readonly environmentPatterns?: readonly RegExp[];
   /** Whether the SDK retries submissions below the driver's control. */
   readonly embeddedRetry?: boolean;
+  /**
+   * Second look at a failure the patterns classified. Transport errors from the
+   * product's own server match the same patterns as a flaky network, so a
+   * product should check its server here (for example its readiness endpoint)
+   * and return a product failure when the server is the one that stopped
+   * answering. Returning `verdict` keeps the classification.
+   */
+  readonly reclassify?: (verdict: Classified, error: unknown, context: C | undefined) => Classified | Promise<Classified>;
   /** Extra time vitest allows past a scenario's step budget before it gives up on the test. */
   readonly timeoutMarginMs?: number;
 }
@@ -128,9 +137,10 @@ export function defineQualification<C>(options: QualificationOptions<C>): void {
         async () => {
           const started = Date.now();
           let verdict: Pick<ScenarioResult, 'outcome' | 'reason' | 'classification'> = { outcome: 'passed' };
+          let ctx: C | undefined;
           try {
             context ??= Promise.resolve(options.context(run));
-            const ctx = await context;
+            ctx = await context;
             const state = stateFor(run, scenario);
             await withBudget(
               (async () => {
@@ -144,7 +154,8 @@ export function defineQualification<C>(options: QualificationOptions<C>): void {
               scenario,
             );
           } catch (error) {
-            const classified = classifyError(error, patterns);
+            let classified = classifyError(error, patterns);
+            if (options.reclassify) classified = await options.reclassify(classified, error, ctx);
             verdict = {
               outcome: classified.outcome,
               reason: classified.reason,

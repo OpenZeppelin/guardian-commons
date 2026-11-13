@@ -16,7 +16,7 @@ driver actions and stack.
 | Claim | `src/derive.ts` | Required entries, conclusion, `full` / `partial` / `none` |
 | Report | `src/report.ts` | Leg files, the run result, exit codes, a text summary |
 | Vitest runner | `src/vitest.ts` | `defineQualification`: one test per scenario, step budgets, saved state across a restart, leg file written even when tests fail |
-| CLI | `bin/guardian-qualification.ts` | `validate`, `scenarios`, `block`, `report` |
+| CLI | `bin/guardian-qualification.ts` | `validate`, `scenarios`, `block`, `report`, `expect` (checks one scenario's verdict, for negative controls) |
 | Stack helpers | `qualification/stack/lib/common.sh` | Waits, free ports, container networking on Linux and Docker Desktop, secret redaction, cleanup |
 
 ## Rules every product reads the same way
@@ -27,7 +27,10 @@ driver actions and stack.
   another external dependency failed mid-scenario) or `setup` (the run is
   misconfigured). An unclassified error is `product` unless its text matches an
   environment pattern; defaulting to the environment is how a suite stops
-  reporting defects.
+  reporting defects. Transport errors from the product's own server match
+  the same patterns, so a product passes `reclassify` to `defineQualification`
+  and turns an environment verdict into a product failure when its server is
+  the one that stopped answering.
 - **Conclusion**: `failure` when any result is a product or setup failure.
   Environment failures and blocked scenarios do not fail a run, so a network
   outage does not leave a schedule red until nobody reads it.
@@ -82,5 +85,13 @@ driver actions and stack.
    block`, and finish with `guardian-qualification report`, whose exit code is
    the run's.
 
-guardian-coordinator (`qualification/`) is the first product built this way and
-the reference for the steps above.
+5. Prove the suite detects what it claims to. For each business rule, keep a
+   negative control: a patch that breaks the rule, applied to a throwaway copy
+   of the source, an image built from it, the scenario run against that image,
+   and `guardian-qualification expect --outcome failed --classification product
+   --reason <regex>` on the report. A control that passes is a rule the suite
+   does not guard. Never ship a fault-injection switch in the product instead:
+   a switch that ships can be left on.
+
+guardian-coordinator (`qualification/`, `qualification/controls/`) is the first
+product built this way and the reference for the steps above.

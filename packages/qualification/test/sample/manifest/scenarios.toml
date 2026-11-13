@@ -53,3 +53,12 @@ restart_of = "det-pass"
 actions = ["load"]
 step_budget = "5s"
 required = true
+
+[[scenario]]
+id = "det-own-server-down"
+title = "a transport error from the product's own server is the product's"
+profile = "deterministic"
+sdk = "ts"
+actions = ["own-server-down"]
+step_budget = "5s"
+required = false
