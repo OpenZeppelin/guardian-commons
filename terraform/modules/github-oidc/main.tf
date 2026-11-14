@@ -9,8 +9,8 @@
 locals {
   issuer = "token.actions.githubusercontent.com"
   subjects = [
-    for ref in var.workflow_refs :
-    "repo:${var.repository}:environment:${var.environment}:job_workflow_ref:${var.repository}/${var.workflow_path}@${ref}"
+    for pair in setproduct(concat([var.environment], var.additional_environments), var.workflow_refs) :
+    "repo:${var.repository}:environment:${pair[0]}:job_workflow_ref:${var.repository}/${var.workflow_path}@${pair[1]}"
   ]
   provider_arn = var.create_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
 }

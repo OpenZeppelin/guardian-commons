@@ -23,6 +23,12 @@ variable "environment" {
   type        = string
 }
 
+variable "additional_environments" {
+  description = "Other GitHub environments of the same workflow that may assume the role, for example a reviewer-free `<env>-plan` whose job publishes the plan that the protected environment's reviewers then approve."
+  type        = list(string)
+  default     = []
+}
+
 variable "workflow_path" {
   description = "The one workflow file allowed to assume the role, for example .github/workflows/deploy.yml."
   type        = string

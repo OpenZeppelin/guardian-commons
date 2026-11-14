@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/aws-secrets",
+    "crates/logging",
     "crates/pg-tls",
     "crates/secret",
     "crates/storage-encryption",
@@ -16,6 +17,7 @@ publish = false
 
 [workspace.dependencies]
 guardian-aws-secrets = { path = "crates/aws-secrets", version = "0.1.0" }
+guardian-logging = { path = "crates/logging", version = "0.1.0" }
 guardian-secret = { path = "crates/secret", version = "0.1.0" }
 
 # Floors are Guardian's exact pins, so a product that pins them still resolves.
@@ -41,5 +43,7 @@ static_assertions = "1.1.0"
 subtle = "2.6.1"
 tempfile = "3.15.0"
 tokio = { version = "1.47.1", features = ["macros", "rt"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt", "json", "std", "ansi", "registry", "tracing-log"] }
 url = "2.5.8"
 zeroize = "1.7"

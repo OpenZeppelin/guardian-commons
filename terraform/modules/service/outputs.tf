@@ -49,3 +49,17 @@ output "load_balancer_zone_id" {
 output "target_group_arn_suffix" {
   value = aws_lb_target_group.this.arn_suffix
 }
+
+output "container_definitions" {
+  description = "The task's container definitions (secret ARNs only, never values), for the product's own checks and tests."
+  value       = aws_ecs_task_definition.this.container_definitions
+}
+
+output "desired_count" {
+  value = aws_ecs_service.this.desired_count
+}
+
+output "metrics_log_group_name" {
+  description = "Where the metrics sidecar writes EMF events; null without one."
+  value       = one(aws_cloudwatch_log_group.metrics[*].name)
+}

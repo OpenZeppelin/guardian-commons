@@ -7,8 +7,24 @@ locals {
   account        = data.aws_caller_identity.current.account_id
   region         = data.aws_region.current.region
   container_name = "server"
-  ca_volume      = "ca-bundle"
-  ca_dir         = var.ca_bundle == null ? null : dirname(var.ca_bundle.path)
+
+  # Every file the init container writes: the CA bundle plus `files`, in a
+  # fixed order so the task definition does not change between plans.
+  init_files = merge(
+    { for path, f in var.files : path => {
+      value_from = (f.json_key == null && f.version_id == null
+        ? f.secret_arn
+      : format("%s:%s::%s", f.secret_arn, f.json_key == null ? "" : f.json_key, f.version_id == null ? "" : f.version_id))
+      secret_arn = f.secret_arn
+    } },
+    var.ca_bundle == null ? {} : { (var.ca_bundle.path) = { value_from = var.ca_bundle.secret_arn, secret_arn = var.ca_bundle.secret_arn } },
+  )
+  init_paths = sort(keys(local.init_files))
+  # One task volume per directory, mounted writable in the init container and
+  # read-only in the server.
+  init_dirs  = sort(distinct([for p in local.init_paths : dirname(p)]))
+  has_init   = length(local.init_paths) > 0
+  init_mount = { for i, d in local.init_dirs : d => "init-files-${i}" }
 
   # Fargate's valid memory sizes (MiB) for each CPU size.
   fargate_memory = {
@@ -30,11 +46,64 @@ locals {
   # Execution-role read access needs the secret ARNs without the selector suffix.
   secret_arns = distinct(concat(
     [for s in var.secrets : s.arn],
-    var.ca_bundle == null ? [] : [var.ca_bundle.secret_arn],
+    [for f in values(local.init_files) : f.secret_arn],
   ))
   # From which inputs are set, not from the ARNs: those are unknown until the
   # secrets exist, and a count must be known at plan time.
-  reads_secrets = length(var.secrets) > 0 || var.ca_bundle != null
+  reads_secrets = length(var.secrets) > 0 || length(var.files) > 0 || var.ca_bundle != null
+
+  metrics_group = "/ecs/${var.name}/metrics"
+  # Passed as AOT_CONFIG_CONTENT, so no config file or custom image.
+  metrics_config = var.metrics_sidecar == null ? null : yamlencode({
+    extensions = { health_check = {} }
+    receivers = {
+      prometheus = {
+        # Pinned off: with suffix trimming, counters lose `_total` and no
+        # declaration matches them.
+        trim_metric_suffixes = false
+        config = {
+          scrape_configs = [{
+            job_name        = var.name
+            scrape_interval = "${var.metrics_sidecar.scrape_seconds}s"
+            metrics_path    = var.metrics_sidecar.path
+            static_configs  = [{ targets = ["127.0.0.1:${var.metrics_sidecar.port}"] }]
+          }]
+        }
+      }
+    }
+    processors = merge(
+      {
+        # Fills {TaskId}, so each task writes its own stream.
+        resourcedetection = { detectors = ["ecs"], timeout = "5s" }
+        batch             = {}
+      },
+      length(var.metrics_sidecar.histogram_metrics) == 0 ? {} : {
+        cumulativetodelta = { include = { match_type = "strict", metrics = var.metrics_sidecar.histogram_metrics } }
+      },
+    )
+    exporters = {
+      awsemf = {
+        namespace               = var.metrics_sidecar.namespace
+        log_group_name          = local.metrics_group
+        log_stream_name         = "emf/{TaskId}"
+        dimension_rollup_option = "NoDimensionRollup"
+        # Without it the first value of a new counter series is dropped, and
+        # rare-event counters appear first exactly when the event happens.
+        retain_initial_value_of_delta_metric = true
+        metric_declarations                  = var.metrics_sidecar.metric_declarations
+      }
+    }
+    service = {
+      extensions = ["health_check"]
+      pipelines = {
+        metrics = {
+          receivers  = ["prometheus"]
+          processors = concat(["resourcedetection"], length(var.metrics_sidecar.histogram_metrics) == 0 ? [] : ["cumulativetodelta"], ["batch"])
+          exporters  = ["awsemf"]
+        }
+      }
+    }
+  })
 
   common_log_options = {
     "awslogs-group"   = aws_cloudwatch_log_group.server.name
@@ -122,11 +191,38 @@ resource "aws_iam_role" "task" {
   tags               = var.tags
 }
 
-resource "aws_iam_role_policy" "task_extra" {
-  count  = var.task_role_policy_json == null ? 0 : 1
-  name   = "server"
+resource "aws_cloudwatch_log_group" "metrics" {
+  count             = var.metrics_sidecar == null ? 0 : 1
+  name              = local.metrics_group
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.kms_key_arn
+  tags              = var.tags
+}
+
+# The collector writes EMF events to its own group only; no CreateLogGroup,
+# so Terraform stays the owner of the group and its retention.
+data "aws_iam_policy_document" "task_metrics" {
+  count = var.metrics_sidecar == null ? 0 : 1
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"]
+    resources = [aws_cloudwatch_log_group.metrics[0].arn, "${aws_cloudwatch_log_group.metrics[0].arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "task_metrics" {
+  count  = var.metrics_sidecar == null ? 0 : 1
+  name   = "publish-metrics"
   role   = aws_iam_role.task.id
-  policy = var.task_role_policy_json
+  policy = data.aws_iam_policy_document.task_metrics[0].json
+}
+
+resource "aws_iam_role_policy" "task_extra" {
+  # Keyed by name, not by the document: a document built from resources created
+  # in the same apply is unknown at plan time, and for_each keys must be known.
+  for_each = var.task_role_policies
+  name     = each.key
+  role     = aws_iam_role.task.id
+  policy   = each.value
 }
 
 data "aws_iam_policy_document" "task_exec" {
@@ -219,33 +315,37 @@ resource "aws_ecs_task_definition" "this" {
   }
 
   dynamic "volume" {
-    for_each = var.ca_bundle == null ? [] : [1]
+    for_each = local.init_mount
     content {
-      name = local.ca_volume
+      name = volume.value
     }
   }
 
   container_definitions = jsonencode(concat(
-    var.ca_bundle == null ? [] : [{
-      name      = "ca-init"
+    local.has_init ? [{
+      name      = "files-init"
       image     = var.init_image
       essential = false
       # Root, because a fresh task volume is root-owned, but with every
-      # capability dropped; the file it writes is world-readable, never writable.
+      # capability dropped; the files it writes are world-readable, never
+      # writable. Paths are validated to a safe character set, and values only
+      # ever travel through the environment, never through the command line.
       user = "0"
       command = [
         "sh", "-c",
-        "umask 0222 && printf '%s\\n' \"$CA_BUNDLE\" > '${var.ca_bundle.path}'",
+        join(" && ", concat(["set -e", "umask 0222"], [
+          for i, p in local.init_paths : "printf '%s\\n' \"$FILE_${i}\" > '${p}'"
+        ])),
       ]
-      secrets                = [{ name = "CA_BUNDLE", valueFrom = var.ca_bundle.secret_arn }]
+      secrets                = [for i, p in local.init_paths : { name = "FILE_${i}", valueFrom = local.init_files[p].value_from }]
       readonlyRootFilesystem = true
-      mountPoints            = [{ sourceVolume = local.ca_volume, containerPath = local.ca_dir, readOnly = false }]
+      mountPoints            = [for d, v in local.init_mount : { sourceVolume = v, containerPath = d, readOnly = false }]
       linuxParameters        = { capabilities = { drop = ["ALL"] } }
       logConfiguration = {
         logDriver = "awslogs"
-        options   = merge(local.common_log_options, { "awslogs-stream-prefix" = "ca-init" })
+        options   = merge(local.common_log_options, { "awslogs-stream-prefix" = "files-init" })
       }
-    }],
+    }] : [],
     [{
       name                   = local.container_name
       image                  = var.image
@@ -262,13 +362,41 @@ resource "aws_ecs_task_definition" "this" {
       }
       mountPoints = concat(
         [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }],
-        var.ca_bundle == null ? [] : [{ sourceVolume = local.ca_volume, containerPath = local.ca_dir, readOnly = true }],
+        [for d, v in local.init_mount : { sourceVolume = v, containerPath = d, readOnly = true }],
       )
-      dependsOn = var.ca_bundle == null ? [] : [{ containerName = "ca-init", condition = "SUCCESS" }]
+      dependsOn = local.has_init ? [{ containerName = "files-init", condition = "SUCCESS" }] : []
       ulimits   = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
       logConfiguration = {
         logDriver = "awslogs"
         options   = merge(local.common_log_options, { "awslogs-stream-prefix" = "server" })
+      }
+    }],
+    var.metrics_sidecar == null ? [] : [{
+      name  = "metrics"
+      image = var.metrics_sidecar.image
+      # Not essential: a dead collector must not stop the server.
+      # modules/alerting's metrics-missing alarm counts heartbeat samples
+      # against running tasks, so one task's dead collector shows.
+      essential              = false
+      memoryReservation      = 64
+      memory                 = 256
+      readonlyRootFilesystem = true
+      environment = [
+        { name = "AOT_CONFIG_CONTENT", value = local.metrics_config },
+        { name = "AWS_REGION", value = local.region },
+      ]
+      # Read-only with no writable mount: the collector keeps nothing on disk.
+      linuxParameters = { capabilities = { drop = ["ALL"] } }
+      healthCheck = {
+        command     = ["CMD", "/healthcheck"]
+        interval    = 30
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
+      logConfiguration = {
+        logDriver = "awslogs"
+        options   = merge(local.common_log_options, { "awslogs-stream-prefix" = "metrics" })
       }
     }],
   ))
@@ -281,6 +409,20 @@ resource "aws_ecs_task_definition" "this" {
     precondition {
       condition     = var.stop_timeout_seconds > var.deregistration_delay_seconds
       error_message = "stop_timeout_seconds must exceed deregistration_delay_seconds, or ECS kills tasks the load balancer is still draining."
+    }
+    precondition {
+      condition     = var.metrics_sidecar == null || try(var.metrics_sidecar.port, 0) != var.container_port
+      error_message = "The metrics port must differ from the container port: the load balancer must never reach the metrics endpoint."
+    }
+    precondition {
+      condition     = var.ca_bundle == null || !contains(keys(var.files), try(var.ca_bundle.path, ""))
+      error_message = "ca_bundle.path is also listed in files."
+    }
+    precondition {
+      condition = alltrue([for a in local.init_dirs : alltrue([
+        for b in local.init_dirs : a == b || !startswith("${b}/", "${a}/")
+      ])])
+      error_message = "File directories must not nest (one volume per directory): ${join(", ", local.init_dirs)}."
     }
     precondition {
       condition     = length(setintersection(toset(keys(var.environment)), toset(keys(var.secrets)))) == 0

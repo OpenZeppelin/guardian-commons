@@ -14,6 +14,7 @@ output "alarm_names" {
       aws_cloudwatch_metric_alarm.memory.alarm_name,
       aws_cloudwatch_metric_alarm.error_lines.alarm_name,
     ],
+    aws_cloudwatch_metric_alarm.metrics_missing[*].alarm_name,
     aws_cloudwatch_metric_alarm.db_cpu[*].alarm_name,
     aws_cloudwatch_metric_alarm.db_free_storage[*].alarm_name,
     aws_cloudwatch_metric_alarm.db_freeable_memory[*].alarm_name,
