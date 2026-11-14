@@ -7,7 +7,12 @@ for what may be added here.
 |---|---|
 | `guardian-secret` | Secret wrappers (`FixedKey`, `SecretBytes`, `SecretString`, `CredentialUrl`): redacted `Debug`, no `Display` or serde, zeroed on drop, constant-time equality; plus `ct_eq` and `session_digest` |
 | `guardian-pg-tls` | Postgres TLS policy: `sslmode` parsing that refuses plaintext fallback and path-specific settings, URL rewriting for the libpq and tokio-postgres paths, rustls client config. No diesel types; each product keeps its own connector |
-| `guardian-storage-encryption` | AES-256-GCM envelope encryption of JSON payloads bound to record identity through AAD bytes the caller builds; key provider with rotation (dev key, key document, owner-only key file); store-level encryption marker and startup guard. Fetching keys from AWS and wrapping a storage backend stay in each product |
+| `guardian-storage-encryption` | AES-256-GCM envelope encryption of JSON payloads bound to record identity through AAD bytes the caller builds; key provider with rotation (dev key, key document, owner-only key file, or AWS Secrets Manager with the `aws` feature); `KeySource` selection that refuses two sources or a stray key id; store-level encryption marker and startup guard. Wrapping a storage backend stays in each product |
+| `guardian-aws-secrets` | Reads a Secrets Manager secret into a `SecretString`, with bounded timeouts and errors that never carry the value. Uses rustls with ring only: the SDK's default client adds aws-lc-rs, and two rustls providers make `ClientConfig::builder()` panic |
+
+Terraform: `terraform/` holds the AWS modules (state backend, network, Postgres,
+ECS service, alerting, GitHub deploy roles) and the `bin/tf` wrapper; see
+[`terraform/README.md`](terraform/README.md).
 
 Qualification: `packages/qualification` (`@openzeppelin/guardian-qualification`)
 and `qualification/stack/lib` hold the shared qualification mechanism; see

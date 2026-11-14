@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/pg-tls", "crates/secret", "crates/storage-encryption"]
+members = [
+    "crates/aws-secrets",
+    "crates/pg-tls",
+    "crates/secret",
+    "crates/storage-encryption",
+]
 
 [workspace.package]
 edition = "2024"
@@ -10,7 +15,17 @@ repository = "https://github.com/OpenZeppelin/guardian-commons"
 publish = false
 
 [workspace.dependencies]
+guardian-aws-secrets = { path = "crates/aws-secrets", version = "0.1.0" }
 guardian-secret = { path = "crates/secret", version = "0.1.0" }
+
+# Floors are Guardian's exact pins, so a product that pins them still resolves.
+# No default features: the SDK's default HTTPS client brings rustls with
+# aws-lc-rs, and two rustls crypto providers in one binary make
+# `rustls::ClientConfig::builder()` (guardian-pg-tls) panic. The client is
+# built with ring instead (guardian-aws-secrets `https_client`).
+aws-config = { version = "1.5.18", default-features = false, features = ["rt-tokio"] }
+aws-sdk-secretsmanager = { version = "1.75.0", default-features = false, features = ["rt-tokio"] }
+aws-smithy-http-client = { version = "1.2.0", default-features = false, features = ["rustls-ring"] }
 
 aes-gcm = { version = "0.10", features = ["std"] }
 async-trait = "0.1"

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Runs Terraform for one environment of a stack, with the checks that keep a
+# run from touching the wrong state or the wrong account.
+#
+#   terraform/bin/tf <stack dir> <env> plan   [extra terraform args]
+#   terraform/bin/tf <stack dir> <env> apply                # applies the saved plan only
+#   terraform/bin/tf <stack dir> <env> plan-destroy
+#   terraform/bin/tf <stack dir> <env> output [name]
+#
+# <stack dir>/envs/<env>/ holds backend.tfbackend and terraform.tfvars.
+# Before anything runs it checks that:
+#   - the caller's AWS account is the tfvars account_id;
+#   - the backend key is "<tfvars name>/terraform.tfstate", with use_lockfile
+#     and encrypt on and a KMS key set;
+#   - the backend's bucket exists and is versioned (state has history).
+# `apply` takes only the plan file the matching `plan` wrote, and refuses a plan
+# older than an hour, so what is applied is what was reviewed.
+set -euo pipefail
+
+die() { echo "tf: $*" >&2; exit 2; }
+
+[ $# -ge 3 ] || die "usage: tf <stack dir> <env> plan|apply|plan-destroy|output [args]"
+stack=$1 env=$2 action=$3
+shift 3
+
+case "$env" in
+  *[!a-z0-9-]* | "") die "environment '$env' must be lowercase letters, digits and hyphens" ;;
+esac
+dir="$stack/envs/$env"
+backend="$dir/backend.tfbackend"
+tfvars="$dir/terraform.tfvars"
+[ -f "$backend" ] || die "missing $backend"
+[ -f "$tfvars" ] || die "missing $tfvars"
+command -v terraform >/dev/null || die "terraform is not installed"
+command -v aws >/dev/null || die "the aws CLI is not installed"
+
+# Reads `key = "value"` or `key = value` from an HCL file of flat assignments.
+hcl_value() {
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\{0,1\}\([^\"#]*\)\"\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\1/p" "$2" | head -n 1 | sed 's/[[:space:]]*$//'
+}
+
+name=$(hcl_value name "$tfvars")
+account=$(hcl_value account_id "$tfvars")
+key=$(hcl_value key "$backend")
+bucket=$(hcl_value bucket "$backend")
+region=$(hcl_value region "$backend")
+[ -n "$name" ] || die "$tfvars sets no name"
+[ -n "$account" ] || die "$tfvars sets no account_id"
+[ "$key" = "$name/terraform.tfstate" ] || die "backend key '$key' must be '$name/terraform.tfstate'"
+[ "$(hcl_value use_lockfile "$backend")" = "true" ] || die "$backend must set use_lockfile = true"
+[ "$(hcl_value encrypt "$backend")" = "true" ] || die "$backend must set encrypt = true"
+case "$(hcl_value kms_key_id "$backend")" in
+  arn:aws*:kms:*) ;;
+  *) die "$backend must set kms_key_id to the state key's ARN" ;;
+esac
+
+caller=$(aws sts get-caller-identity --query Account --output text) || die "no AWS credentials"
+[ "$caller" = "$account" ] || die "credentials are for account $caller; $env is in $account"
+versioning=$(aws s3api get-bucket-versioning --bucket "$bucket" --region "$region" --query Status --output text 2>/dev/null) \
+  || die "cannot read state bucket $bucket; run terraform/bin/bootstrap-state first"
+[ "$versioning" = "Enabled" ] || die "state bucket $bucket is not versioned"
+
+plan_file="$dir/$env.tfplan"
+tfdir() { terraform -chdir="$stack" "$@"; }
+# Paths below are relative to the stack directory (terraform -chdir).
+rel_backend="envs/$env/backend.tfbackend"
+rel_tfvars="envs/$env/terraform.tfvars"
+rel_plan="envs/$env/$env.tfplan"
+
+tfdir init -input=false -reconfigure -backend-config="$rel_backend" >/dev/null
+
+case "$action" in
+  plan)
+    tfdir plan -input=false -lock-timeout=5m -var-file="$rel_tfvars" -out="$rel_plan" "$@"
+    echo "tf: plan saved to $plan_file; apply it with: terraform/bin/tf $stack $env apply"
+    ;;
+  plan-destroy)
+    tfdir plan -destroy -input=false -lock-timeout=5m -var-file="$rel_tfvars" -out="$rel_plan" "$@"
+    echo "tf: destroy plan saved to $plan_file; apply it with: terraform/bin/tf $stack $env apply"
+    ;;
+  apply)
+    [ -f "$plan_file" ] || die "no saved plan; run: terraform/bin/tf $stack $env plan"
+    if [ -n "$(find "$plan_file" -mmin +60)" ]; then
+      die "the saved plan is over an hour old; plan again"
+    fi
+    status=0
+    tfdir apply -input=false -lock-timeout=5m "$rel_plan" || status=$?
+    rm -f "$plan_file"
+    exit "$status"
+    ;;
+  output)
+    tfdir output "$@"
+    ;;
+  *)
+    die "unknown action '$action' (plan, apply, plan-destroy, output)"
+    ;;
+esac

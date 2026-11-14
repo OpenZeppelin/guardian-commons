@@ -12,11 +12,13 @@ mod cipher;
 mod envelope;
 mod key_provider;
 mod marker;
+mod source;
 
 pub use cipher::{Aes256GcmCipher, CipherError, StorageCipher};
 pub use envelope::{ALG_AES_256_GCM, ENVELOPE_VERSION, Envelope};
 pub use key_provider::{InMemoryKeyProvider, KeyProviderError, StorageKeyProvider};
 pub use marker::{EncryptionMarker, MarkerStore, apply_startup_guard};
+pub use source::{KeySettings, KeySource};
 
 /// Whether a storage read error describes a single record that cannot be
 /// read on its own (a payload that is not an envelope, an unsupported
@@ -68,6 +70,9 @@ mod classification_tests {
             CipherError::KeyProvider(KeyProviderError::InvalidKeyEncoding),
             CipherError::KeyProvider(KeyProviderError::InvalidKeyLength),
             CipherError::KeyProvider(KeyProviderError::MalformedSecret),
+            CipherError::KeyProvider(KeyProviderError::KeyFileAccessible("/keys.json".into())),
+            CipherError::KeyProvider(KeyProviderError::KeyIdWithoutKey),
+            CipherError::KeyProvider(KeyProviderError::SecretStoreNotBuilt),
         ];
         for err in systemic {
             assert!(
