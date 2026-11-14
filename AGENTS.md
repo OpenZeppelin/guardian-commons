@@ -35,6 +35,23 @@ erasable syntax only, relative imports with the `.ts` extension, no build step.
 Before a change: `npm ci`, `npm run typecheck` and `npm test` in
 `packages/qualification`, and `qualification/stack/tests/harness-test.sh`.
 
+## The rule for adding Terraform
+
+Code under `terraform/` belongs here only if it is the same for every product:
+state, network, database, the ECS service shape, generic alarms, deploy roles.
+Product environment variables, product secrets, product metric alarms and DNS
+stay in the product's root module. Every module:
+
+- takes the stack's KMS key ARN as a required input and creates nothing
+  unencrypted;
+- defaults to the production-safe setting; a weaker one is an explicit input;
+- has `terraform test` coverage (mock providers) for each guarantee it makes,
+  including the inputs it refuses.
+
+Before a change: `terraform fmt -check -recursive terraform`, then for each
+module and root `terraform init -backend=false`, `validate` and `test`, and
+`terraform/bin/tests/tf-test.sh`.
+
 ## Repo rules
 
 - One crate per concern under `crates/`, so a consumer pulls only what it needs.

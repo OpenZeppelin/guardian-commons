@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Creates the account's state bucket and key, then moves the bootstrap's own
+# state into that bucket, so no state stays on a laptop past the first run.
+#
+#   terraform/bin/bootstrap-state <tfvars file>
+#
+# Safe to run again: once the bucket holds bootstrap/terraform.tfstate it plans
+# against the remote state like any other stack.
+set -euo pipefail
+
+die() { echo "bootstrap-state: $*" >&2; exit 2; }
+[ $# -eq 1 ] || die "usage: bootstrap-state <tfvars file>"
+tfvars=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+[ -f "$tfvars" ] || die "missing $tfvars"
+root=$(cd "$(dirname "$0")/../bootstrap" && pwd)
+
+value() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$tfvars" | head -n 1; }
+account=$(value account_id)
+region=$(value region)
+bucket=$(value bucket_name)
+[ -n "$bucket" ] || bucket="guardian-tfstate-$account-$region"
+caller=$(aws sts get-caller-identity --query Account --output text) || die "no AWS credentials"
+[ "$caller" = "$account" ] || die "credentials are for account $caller, tfvars says $account"
+
+key="bootstrap/terraform.tfstate"
+remote_config() {
+  local kms=$1
+  printf -- '-backend-config=bucket=%s -backend-config=key=%s -backend-config=region=%s -backend-config=encrypt=true -backend-config=use_lockfile=true -backend-config=kms_key_id=%s' \
+    "$bucket" "$key" "$region" "$kms"
+}
+
+if aws s3api head-object --bucket "$bucket" --key "$key" --region "$region" >/dev/null 2>&1; then
+  kms=$(aws kms describe-key --key-id alias/guardian-tfstate --region "$region" --query KeyMetadata.Arn --output text)
+  # shellcheck disable=SC2046
+  terraform -chdir="$root" init -input=false -reconfigure $(remote_config "$kms")
+  terraform -chdir="$root" plan -input=false -var-file="$tfvars" -out=bootstrap.tfplan
+  read -r -p "Apply this plan? (yes/no) " answer
+  [ "$answer" = "yes" ] || exit 1
+  terraform -chdir="$root" apply -input=false bootstrap.tfplan
+  rm -f "$root/bootstrap.tfplan"
+  exit 0
+fi
+
+workdir=$(mktemp -d)
+# The temp state is deleted only once it is confirmed in S3: after a failed
+# apply it is the only record of what exists (a bucket with prevent_destroy, a
+# KMS key), and a rerun without it would collide with those resources.
+trap 'rm -f "$root/backend_override.tf"; [ -d "$workdir" ] && echo "bootstrap-state: local state kept in $workdir" >&2' EXIT
+# First run: local state in a temp dir, never in the repo.
+cat > "$root/backend_override.tf" <<HCL
+terraform {
+  backend "local" {
+    path = "$workdir/terraform.tfstate"
+  }
+}
+HCL
+terraform -chdir="$root" init -input=false -reconfigure
+terraform -chdir="$root" apply -input=false -var-file="$tfvars"
+kms=$(terraform -chdir="$root" output -raw kms_key_arn)
+rm -f "$root/backend_override.tf"
+# shellcheck disable=SC2046
+terraform -chdir="$root" init -input=false -migrate-state -force-copy $(remote_config "$kms") \
+  || die "migration failed; the local state is in $workdir (kept)"
+aws s3api head-object --bucket "$bucket" --key "$key" --region "$region" >/dev/null \
+  || die "the state did not reach s3://$bucket/$key; the local state is in $workdir (kept)"
+rm -rf "$workdir"
+trap 'rm -f "$root/backend_override.tf"' EXIT
+echo "bootstrap-state: state is in s3://$bucket/$key"
+terraform -chdir="$root" output backend_config

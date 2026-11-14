@@ -50,6 +50,57 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Test with every feature (Secrets Manager key source)
+        run: cargo test --workspace --locked --all-features
+
+      - name: Clippy with every feature
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+  terraform:
+    name: Terraform modules
+    runs-on: ubuntu-latest
+    if: github.repository_owner == 'OpenZeppelin'
+    env:
+      TERRAFORM_VERSION: 1.15.2
+      # sha256 of terraform_1.15.2_linux_amd64.zip from releases.hashicorp.com.
+      TERRAFORM_SHA256: c56ff2bc7e6ce9b3879a50392b03c2ea074b47688bf503ff966c87fb01b2aab8
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@95d9a5deda9de15063e7595e9719c11c38c90ae2 # v2.13.2
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform (checksum-pinned)
+        run: |
+          curl -fsSLo terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          echo "${TERRAFORM_SHA256}  terraform.zip" | sha256sum -c -
+          unzip -q terraform.zip terraform -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Format
+        run: terraform fmt -check -recursive terraform
+
+      - name: Validate and test every module and root
+        run: |
+          for dir in terraform/modules/* terraform/bootstrap terraform/examples/service; do
+            echo "::group::$dir"
+            # Root modules commit their lock file; a stale one must fail, not be rewritten.
+            lock=""
+            if [ -f "$dir/.terraform.lock.hcl" ]; then lock="-lockfile=readonly"; fi
+            terraform -chdir="$dir" init -backend=false -input=false $lock
+            terraform -chdir="$dir" validate
+            if [ -d "$dir/tests" ]; then terraform -chdir="$dir" test; fi
+            echo "::endgroup::"
+          done
+
+      - name: Test the tf wrapper
+        run: terraform/bin/tests/tf-test.sh
+
   qualification:
     name: Qualification mechanism
     runs-on: ubuntu-latest

@@ -18,6 +18,10 @@ pub enum KeyProviderError {
     UnknownKeyId(String),
     KeyStoreUnavailable(String),
     KeyFileAccessible(String),
+    /// A key id was set without a direct key it could name.
+    KeyIdWithoutKey,
+    /// A Secrets Manager source was configured in a build without the `aws` feature.
+    SecretStoreNotBuilt,
 }
 
 impl fmt::Display for KeyProviderError {
@@ -45,6 +49,18 @@ impl fmt::Display for KeyProviderError {
                 write!(
                     f,
                     "storage encryption key file {path} must not be accessible by group or others (set its permissions to 0600)"
+                )
+            }
+            KeyProviderError::KeyIdWithoutKey => {
+                write!(
+                    f,
+                    "a storage encryption key id is set without a direct key; a key file or secret names its keys itself"
+                )
+            }
+            KeyProviderError::SecretStoreNotBuilt => {
+                write!(
+                    f,
+                    "storage encryption keys are configured to come from AWS Secrets Manager, but this build has no Secrets Manager support"
                 )
             }
         }
