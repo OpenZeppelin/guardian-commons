@@ -5,3 +5,5 @@
 backend_override.tf
 crash.log
 # Root modules commit .terraform.lock.hcl so every run uses the same provider builds.
+# Child modules do not commit one; terraform test in CI resolves providers fresh.
+modules/*/.terraform.lock.hcl

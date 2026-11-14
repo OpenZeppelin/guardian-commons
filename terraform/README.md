@@ -16,8 +16,8 @@ DNS).
 | `modules/state-backend` | Versioned, KMS-encrypted, TLS-only state bucket with S3-native locking |
 | `modules/network` | VPC with public, private and database subnets, NAT, flow logs, endpoints |
 | `modules/postgres` | RDS Postgres, its security groups, the `DATABASE_URL` and CA-bundle secrets |
-| `modules/service` | ECS cluster, service and task, load balancer, access logs, IAM, autoscaling |
-| `modules/alerting` | Alarm topic, Slack and email, alarms on the load balancer, ECS, RDS and error logs |
+| `modules/service` | ECS cluster, service and task, load balancer, access logs, IAM, autoscaling, secret-backed files, optional metrics sidecar (Prometheus to CloudWatch EMF) |
+| `modules/alerting` | Alarm topic, Slack and email, alarms on the load balancer, ECS, RDS, error logs and a missing metrics heartbeat |
 | `modules/github-oidc` | A deploy role per GitHub environment, bound to one workflow file and ref |
 | `modules/ecr` | Optional private image mirror: immutable tags, scanning, CI-only pushes |
 | `examples/service` | A complete stack wiring every module; the template a product copies |
@@ -75,6 +75,10 @@ image digest, from CI, through the environment's deploy role. Nothing changes
 the service outside Terraform, so the next apply never reverts a deploy.
 
 - The image must be pinned by digest; a tag is refused.
+- The apply waits for the ECS deployment, not for the task count: the count
+  belongs to Application Auto Scaling, which raises it after that deployment
+  (always so when a service starts from `desired_count = 0`). A deploy
+  pipeline should also wait for the expected healthy targets.
 - The service waits for steady state, and the deployment circuit breaker rolls
   back a deployment whose tasks never become healthy. The apply fails in that
   case, so CI goes red instead of reporting success.
@@ -107,6 +111,10 @@ GitHub (required reviewers, deployment branches): plan and apply run in the
 environment's job, because a plan reads the state and the state holds the
 database password. There is deliberately no pull-request plan role.
 
+`additional_environments` lets other environments of the same workflow assume
+the role, for example an unprotected `<env>-plan` whose job publishes the plan
+that the protected `<env>`'s reviewers then approve for the apply job.
+
 The module grants state access and nothing else. `policy_arns` is required and
 says what the role may change; `permissions_boundary_arn` caps it.
 
@@ -117,6 +125,7 @@ says what the role may change; `permissions_boundary_arn` caps it.
 | Encryption | A customer-managed key for state, RDS storage, snapshots, Performance Insights, secrets, logs and the alarm topic; no input accepts "unencrypted". ALB access logs use SSE-S3, the only option ELB supports |
 | Database | Multi-AZ, deletion protection, final snapshot, 14-day backups (cannot be 0), changes in the maintenance window, `rds.force_ssl`, TLS 1.2+, scram-sha-256, no egress, database subnets with no route out, logs exported to encrypted groups |
 | Database URL | `sslmode=verify-full` against a regional RDS CA bundle the product commits; an init container writes it read-only before the server starts. The secret is pinned to the version the apply wrote |
+| Files | `files` writes Secrets Manager values (configuration documents with credentials) to read-only files under `/etc/guardian` or `/run/guardian` before the server starts, through the same init container; values travel only through its environment, paths are restricted to a safe character set |
 | Secrets | Recovery window of 7 to 30 days; immediate deletion is refused. A plain environment value that carries credentials in a URL is refused |
 | Tasks | Private subnets, no public IP, non-root uid, read-only root filesystem with a writable `/tmp`, all capabilities dropped, an init process, stop timeout longer than the load balancer's drain, ECS Exec off |
 | Load balancer | HTTPS only (port 80 redirects), TLS 1.3 policy, invalid headers dropped, strictest desync mitigation, access logs, deletion protection, optional WAF ACL, ingress limited to `ingress_cidrs` or prefix lists (list only the CDN's ranges behind a CDN) |
@@ -156,6 +165,7 @@ the precondition checks on Fargate sizes.
   secret the products read. The state bucket's encryption and access rules
   protect it. Taking it out of state needs the products to read the password
   separately from the URL, so the RDS-managed master secret can be used.
-- **RDS Proxy, WAF rules, Cloudflare DNS and the ADOT metrics sidecar** stay in
-  the product's root module.
-- **Alarms on product metrics** go next to `modules/alerting` in each product.
+- **RDS Proxy, WAF rules and Cloudflare DNS** stay in the product's root
+  module.
+- **Alarms on product metrics, their declarations and dashboards** go in each
+  product's root module, next to `modules/alerting`.

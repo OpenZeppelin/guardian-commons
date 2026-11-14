@@ -1,0 +1,17 @@
+[package]
+name = "guardian-logging"
+version = "0.1.0"
+description = "Log output for Guardian servers: text or JSON, no colour codes off a terminal, and HTTP-client and AWS SDK internals never logged"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+log = "0.4"
+serde_json.workspace = true

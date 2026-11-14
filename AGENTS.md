@@ -17,9 +17,14 @@ Reject any addition that fails one of them. Such code stays a copy in each
 project, recorded in that project's `PROVENANCE.md`.
 
 Known exclusions: HTTP middleware (body limit, client IP, CORS, rate limit),
-error envelopes, metrics export, logging setup, migration runners, chain and
-RPC clients, and anything a crates.io-published Guardian SDK needs (a
-crates.io crate cannot depend on a git repo).
+error envelopes, metrics export (the recorder, metric names and the scrape
+endpoint), migration runners, chain and RPC clients, and anything a
+crates.io-published Guardian SDK needs (a crates.io crate cannot depend on a
+git repo).
+
+Logging setup is the one operations exception (`guardian-logging`): its
+silenced-target filter is what keeps RPC URLs with API keys, secret ids and
+signed AWS requests out of the logs, so a bug in it is a security incident.
 
 ## The rule for adding qualification code
 

@@ -56,6 +56,20 @@ variable "db_allocated_storage_gb" {
   default     = 20
 }
 
+variable "metrics_heartbeat" {
+  description = "A gauge every task always exports (for example its build info), as the metrics sidecar publishes it, and the sidecar's scrape interval. Fewer samples than running tasks times scrapes means a task's metrics pipeline is down. Needs Container Insights on the cluster (modules/service turns it on). null when the stack exports no product metrics."
+  type = object({
+    namespace      = string
+    metric_name    = string
+    scrape_seconds = optional(number, 60)
+  })
+  default = null
+  validation {
+    condition     = var.metrics_heartbeat == null || contains([10, 15, 20, 30, 60], try(var.metrics_heartbeat.scrape_seconds, 0))
+    error_message = "metrics_heartbeat.scrape_seconds must be 10, 15, 20, 30 or 60, so a 5-minute period holds a whole number of scrapes."
+  }
+}
+
 variable "thresholds" {
   description = "Override any alarm threshold."
   type = object({

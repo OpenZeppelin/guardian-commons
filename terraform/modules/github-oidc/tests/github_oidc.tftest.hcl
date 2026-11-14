@@ -75,3 +75,17 @@ run "no_default_grant" {
   }
   expect_failures = [var.policy_arns]
 }
+
+run "a_plan_environment_is_trusted_with_the_same_binding" {
+  command = plan
+  variables {
+    additional_environments = ["prod-plan"]
+  }
+  assert {
+    condition = toset(output.trusted_subjects) == toset([
+      "repo:OpenZeppelin/guardian-coordinator:environment:prod:job_workflow_ref:OpenZeppelin/guardian-coordinator/.github/workflows/deploy.yml@refs/heads/main",
+      "repo:OpenZeppelin/guardian-coordinator:environment:prod-plan:job_workflow_ref:OpenZeppelin/guardian-coordinator/.github/workflows/deploy.yml@refs/heads/main",
+    ])
+    error_message = "each environment is bound to the same workflow file and refs"
+  }
+}

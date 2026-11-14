@@ -281,6 +281,50 @@ resource "aws_cloudwatch_metric_alarm" "error_lines" {
   tags                = var.tags
 }
 
+# Counts heartbeat samples against running tasks, not just their maximum: with
+# two or more tasks, one task's dead collector would otherwise hide behind the
+# other's heartbeat. No tasks (a first apply) reads as healthy; the target
+# alarms cover that case.
+resource "aws_cloudwatch_metric_alarm" "metrics_missing" {
+  count               = var.metrics_heartbeat == null ? 0 : 1
+  alarm_name          = "${var.name}-metrics-missing"
+  alarm_description   = "Fewer than 60% of the expected ${var.metrics_heartbeat.metric_name} samples for 10 minutes: a task's metrics pipeline is down, so alarms on its product metrics cannot fire."
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
+  comparison_operator = "LessThanThreshold"
+  threshold           = 0.6
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.actions
+  ok_actions          = local.actions
+  tags                = var.tags
+
+  metric_query {
+    id          = "ratio"
+    label       = "heartbeat samples / expected"
+    return_data = true
+    expression  = "IF(FILL(running, 0) > 0, FILL(samples, 0) / (FILL(running, 0) * ${300 / var.metrics_heartbeat.scrape_seconds} + 0.000001), 1)"
+  }
+  metric_query {
+    id = "samples"
+    metric {
+      namespace   = var.metrics_heartbeat.namespace
+      metric_name = var.metrics_heartbeat.metric_name
+      stat        = "SampleCount"
+      period      = 300
+    }
+  }
+  metric_query {
+    id = "running"
+    metric {
+      namespace   = "ECS/ContainerInsights"
+      metric_name = "RunningTaskCount"
+      dimensions  = { ClusterName = var.cluster_name, ServiceName = var.service_name }
+      stat        = "Average"
+      period      = 300
+    }
+  }
+}
+
 # --- database --------------------------------------------------------------
 
 resource "aws_cloudwatch_metric_alarm" "db_cpu" {

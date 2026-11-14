@@ -104,6 +104,64 @@ variable "ca_bundle" {
     path       = string
   })
   default = null
+  validation {
+    condition     = var.ca_bundle == null || can(regex("^/(etc|run)/guardian(/[A-Za-z0-9][A-Za-z0-9._-]*)+$", try(var.ca_bundle.path, "")))
+    error_message = "ca_bundle.path must be under /etc/guardian/ or /run/guardian/."
+  }
+}
+
+variable "files" {
+  description = "Files written from Secrets Manager by the init container before the server starts, keyed by absolute path; read-only for the server. For configuration documents that hold credentials (RPC URLs with API keys, allowlists). Each directory becomes its own volume, so directories must not nest."
+  type = map(object({
+    secret_arn = string
+    version_id = optional(string)
+    json_key   = optional(string)
+  }))
+  default = {}
+  validation {
+    # Under /etc/guardian or /run/guardian only: a volume mounted on any other
+    # directory would hide what the image keeps there (binaries, TLS roots).
+    condition     = alltrue([for p in keys(var.files) : can(regex("^/(etc|run)/guardian(/[A-Za-z0-9][A-Za-z0-9._-]*)+$", p))])
+    error_message = "files paths must be under /etc/guardian/ or /run/guardian/, of letters, digits, dot, dash and underscore, each part starting with a letter or digit."
+  }
+}
+
+variable "metrics_sidecar" {
+  description = <<-EOT
+    An AWS Distro for OpenTelemetry collector in the task that scrapes the
+    server's Prometheus endpoint on 127.0.0.1 (tasks share one network
+    namespace, so the endpoint stays loopback-only) and publishes the declared
+    metrics to CloudWatch as EMF events in `/ecs/<name>/metrics`. Only metrics
+    matching a declaration are published; each name and dimension set is one
+    custom metric, so declare only bounded labels. List the Prometheus
+    histograms in `histogram_metrics`: the exporter converts counters to
+    per-period deltas but not histograms, whose sum and count would otherwise
+    be lifetime totals. null for none.
+  EOT
+  type = object({
+    namespace         = string
+    port              = optional(number, 9464)
+    path              = optional(string, "/metrics")
+    scrape_seconds    = optional(number, 60)
+    histogram_metrics = optional(list(string), [])
+    metric_declarations = list(object({
+      metric_name_selectors = list(string)
+      dimensions            = list(list(string))
+    }))
+    # v0.49.0. On a bump, check that metric name normalization is still off
+    # (trim_metric_suffixes below): with it on, counters lose `_total` and
+    # stop matching their declarations, silently.
+    image = optional(string, "public.ecr.aws/aws-observability/aws-otel-collector:v0.49.0@sha256:d2bdfff2c377c3d71d78bd5d9ce9862fd535b12134a5739d87a07801297cf9fd")
+  })
+  default = null
+  validation {
+    condition     = var.metrics_sidecar == null || can(regex("@sha256:[0-9a-f]{64}$", try(var.metrics_sidecar.image, "")))
+    error_message = "metrics_sidecar.image must be pinned by digest."
+  }
+  validation {
+    condition     = var.metrics_sidecar == null || (contains([10, 15, 20, 30, 60], try(var.metrics_sidecar.scrape_seconds, 0)) && length(try(var.metrics_sidecar.metric_declarations, [])) > 0)
+    error_message = "metrics_sidecar needs at least one metric declaration, and scrape_seconds of 10, 15, 20, 30 or 60 (modules/alerting's heartbeat alarm counts whole scrapes per 5 minutes)."
+  }
 }
 
 variable "init_image" {
@@ -116,10 +174,10 @@ variable "init_image" {
   }
 }
 
-variable "task_role_policy_json" {
-  description = "Extra permissions for the server process itself (for example reading a key document from Secrets Manager at startup). null means none."
-  type        = string
-  default     = null
+variable "task_role_policies" {
+  description = "Extra permissions for the server process itself, as inline policy documents keyed by a name known at plan time (for example reading a key document from Secrets Manager at startup). Empty means none."
+  type        = map(string)
+  default     = {}
 }
 
 variable "extra_security_group_ids" {
@@ -166,12 +224,12 @@ variable "health_check_grace_seconds" {
 # --- capacity --------------------------------------------------------------
 
 variable "desired_count" {
-  description = "Task count when autoscaling is off (and the initial count when it is on). Two or more keeps the service up through a zone or task failure."
+  description = "Task count when autoscaling is off (and the initial count when it is on). Two or more keeps the service up through a zone or task failure; 0 creates the service without starting tasks (a first apply before its secrets hold values)."
   type        = number
   default     = 2
   validation {
-    condition     = var.desired_count >= 1
-    error_message = "desired_count must be at least 1."
+    condition     = var.desired_count >= 0 && floor(var.desired_count) == var.desired_count
+    error_message = "desired_count must be a whole number, 0 or more."
   }
 }
 

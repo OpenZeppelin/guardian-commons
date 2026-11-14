@@ -69,7 +69,7 @@ run "tasks_are_private_hardened_and_roll_back" {
   }
   assert {
     condition     = one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.dependsOn[0].condition if c.name == "server"]) == "SUCCESS"
-    error_message = "the server starts only after the CA bundle is written"
+    error_message = "the server starts only after its files are written"
   }
   assert {
     condition     = aws_lb.this.drop_invalid_header_fields && aws_lb.this.enable_deletion_protection
@@ -125,4 +125,182 @@ run "a_variable_cannot_be_both_plain_and_secret" {
     environment = { GUARDIAN_DATABASE_URL = "x" }
   }
   expect_failures = [aws_ecs_task_definition.this]
+}
+
+run "files_are_written_read_only_before_the_server_starts" {
+  command = plan
+  variables {
+    files = {
+      "/etc/guardian/config/stellar.json" = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:stellar-AbCdEf", version_id = "v-2" }
+      "/etc/guardian/config/evm.json"     = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:evm-AbCdEf" }
+    }
+  }
+
+  assert {
+    condition     = length(one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.mountPoints if c.name == "files-init"])) == 2
+    error_message = "one volume per file directory (config and tls)"
+  }
+  assert {
+    condition = one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.command[2] if c.name == "files-init"]) == join(" && ", [
+      "set -e", "umask 0222",
+      "printf '%s\\n' \"$FILE_0\" > '/etc/guardian/config/evm.json'",
+      "printf '%s\\n' \"$FILE_1\" > '/etc/guardian/config/stellar.json'",
+      "printf '%s\\n' \"$FILE_2\" > '/etc/guardian/tls/rds-ca.pem'",
+    ])
+    error_message = "the init container writes every file, values only from the environment"
+  }
+  assert {
+    condition     = one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.secrets[1].valueFrom if c.name == "files-init"]) == "arn:aws:secretsmanager:us-east-1:111122223333:secret:stellar-AbCdEf:::v-2"
+    error_message = "a versioned file secret is pinned to its version"
+  }
+  assert {
+    condition     = alltrue([for m in one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.mountPoints if c.name == "server"]) : m.readOnly if m.containerPath != "/tmp"])
+    error_message = "the server mounts every file directory read-only"
+  }
+}
+
+run "file_paths_outside_guardian_dirs_are_refused" {
+  command = plan
+  variables {
+    files = {
+      "/usr/local/bin/config.json" = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:x-AbCdEf" }
+    }
+  }
+  expect_failures = [var.files]
+}
+
+run "file_paths_with_shell_characters_are_refused" {
+  command = plan
+  variables {
+    files = {
+      "/etc/guardian/a'$(id).json" = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:x-AbCdEf" }
+    }
+  }
+  expect_failures = [var.files]
+}
+
+run "nested_file_directories_are_refused" {
+  command = plan
+  variables {
+    files = {
+      "/etc/guardian/a.json"    = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:x-AbCdEf" }
+      "/etc/guardian/tls/b.pem" = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:y-AbCdEf" }
+    }
+  }
+  expect_failures = [aws_ecs_task_definition.this]
+}
+
+run "a_ca_bundle_outside_guardian_dirs_is_refused" {
+  command = plan
+  variables {
+    ca_bundle = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:ca-AbCdEf", path = "/etc/ssl/certs/rds.pem" }
+  }
+  expect_failures = [var.ca_bundle]
+}
+
+run "the_ca_bundle_path_cannot_also_be_a_file" {
+  command = plan
+  variables {
+    files = {
+      "/etc/guardian/tls/rds-ca.pem" = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:x-AbCdEf" }
+    }
+  }
+  expect_failures = [aws_ecs_task_definition.this]
+}
+
+run "a_negative_or_fractional_count_is_refused" {
+  command = plan
+  variables {
+    desired_count = 1.5
+  }
+  expect_failures = [var.desired_count]
+}
+
+run "zero_tasks_is_allowed" {
+  command = plan
+  variables {
+    desired_count = 0
+  }
+  assert {
+    condition     = aws_appautoscaling_target.this.max_capacity == 0
+    error_message = "a service can be created with no task"
+  }
+}
+
+run "the_metrics_sidecar_scrapes_loopback_and_publishes_only_declarations" {
+  command = plan
+  variables {
+    metrics_sidecar = {
+      namespace           = "Guardian/guardian-test"
+      histogram_metrics   = ["app_request_duration_seconds"]
+      metric_declarations = [{ metric_name_selectors = ["^app_build_info$"], dimensions = [[]] }]
+    }
+  }
+  assert {
+    condition     = one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.essential if c.name == "metrics"]) == false
+    error_message = "a dead collector does not stop the task"
+  }
+  assert {
+    condition     = yamldecode(one([for e in one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.environment if c.name == "metrics"]) : e.value if e.name == "AOT_CONFIG_CONTENT"])).receivers.prometheus.config.scrape_configs[0].static_configs[0].targets == ["127.0.0.1:9464"]
+    error_message = "the collector scrapes the loopback endpoint"
+  }
+  assert {
+    condition     = yamldecode(one([for e in one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.environment if c.name == "metrics"]) : e.value if e.name == "AOT_CONFIG_CONTENT"])).receivers.prometheus.trim_metric_suffixes == false
+    error_message = "counter names keep _total"
+  }
+  assert {
+    condition     = yamldecode(one([for e in one([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.environment if c.name == "metrics"]) : e.value if e.name == "AOT_CONFIG_CONTENT"])).service.pipelines.metrics.processors == ["resourcedetection", "cumulativetodelta", "batch"]
+    error_message = "histograms are converted to deltas"
+  }
+  assert {
+    condition     = aws_cloudwatch_log_group.metrics[0].kms_key_id == var.kms_key_arn
+    error_message = "the EMF group is encrypted"
+  }
+}
+
+run "the_metrics_port_cannot_be_the_served_port" {
+  command = plan
+  variables {
+    container_port = 9464
+    metrics_sidecar = {
+      namespace           = "Guardian/guardian-test"
+      metric_declarations = [{ metric_name_selectors = ["^x$"], dimensions = [[]] }]
+    }
+  }
+  expect_failures = [aws_ecs_task_definition.this]
+}
+
+run "a_sidecar_image_by_tag_is_refused" {
+  command = plan
+  variables {
+    metrics_sidecar = {
+      namespace           = "Guardian/guardian-test"
+      image               = "public.ecr.aws/aws-observability/aws-otel-collector:latest"
+      metric_declarations = [{ metric_name_selectors = ["^x$"], dimensions = [[]] }]
+    }
+  }
+  expect_failures = [var.metrics_sidecar]
+}
+
+run "a_sidecar_without_declarations_is_refused" {
+  command = plan
+  variables {
+    metrics_sidecar = {
+      namespace           = "Guardian/guardian-test"
+      metric_declarations = []
+    }
+  }
+  expect_failures = [var.metrics_sidecar]
+}
+
+run "a_scrape_interval_the_heartbeat_cannot_count_is_refused" {
+  command = plan
+  variables {
+    metrics_sidecar = {
+      namespace           = "Guardian/guardian-test"
+      scrape_seconds      = 300
+      metric_declarations = [{ metric_name_selectors = ["^x$"], dimensions = [[]] }]
+    }
+  }
+  expect_failures = [var.metrics_sidecar]
 }
