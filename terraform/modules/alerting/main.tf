@@ -281,28 +281,28 @@ resource "aws_cloudwatch_metric_alarm" "error_lines" {
   tags                = var.tags
 }
 
-# Counts heartbeat samples against running tasks, not just their maximum: with
-# two or more tasks, one task's dead collector would otherwise hide behind the
-# other's heartbeat. No tasks (a first apply) reads as healthy; the target
-# alarms cover that case.
+# Counts missing heartbeat samples in tasks' worth, not as a ratio: one task's
+# dead collector is one task's worth missing however many tasks run (a 60%
+# ratio would hide it from three tasks up). No tasks (a first apply) reads as
+# healthy; the target alarms cover that case.
 resource "aws_cloudwatch_metric_alarm" "metrics_missing" {
   count               = var.metrics_heartbeat == null ? 0 : 1
   alarm_name          = "${var.name}-metrics-missing"
-  alarm_description   = "Fewer than 60% of the expected ${var.metrics_heartbeat.metric_name} samples for 10 minutes: a task's metrics pipeline is down, so alarms on its product metrics cannot fire."
+  alarm_description   = "More than half of one task's ${var.metrics_heartbeat.metric_name} samples missing for 10 minutes: a task's metrics pipeline is down, so alarms on its product metrics cannot fire."
   evaluation_periods  = 2
   datapoints_to_alarm = 2
-  comparison_operator = "LessThanThreshold"
-  threshold           = 0.6
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0.5
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.actions
   ok_actions          = local.actions
   tags                = var.tags
 
   metric_query {
-    id          = "ratio"
-    label       = "heartbeat samples / expected"
+    id          = "missing"
+    label       = "tasks' worth of heartbeat samples missing"
     return_data = true
-    expression  = "IF(FILL(running, 0) > 0, FILL(samples, 0) / (FILL(running, 0) * ${300 / var.metrics_heartbeat.scrape_seconds} + 0.000001), 1)"
+    expression  = "IF(FILL(running, 0) > 0, (FILL(running, 0) * ${300 / var.metrics_heartbeat.scrape_seconds} - FILL(samples, 0)) / ${300 / var.metrics_heartbeat.scrape_seconds}, 0)"
   }
   metric_query {
     id = "samples"

@@ -70,7 +70,7 @@ run "a_missing_heartbeat_is_an_alarm" {
     metrics_heartbeat = { namespace = "Guardian/guardian-test", metric_name = "build_info" }
   }
   assert {
-    condition     = one([for q in aws_cloudwatch_metric_alarm.metrics_missing[0].metric_query : q.expression if q.id == "ratio"]) == "IF(FILL(running, 0) > 0, FILL(samples, 0) / (FILL(running, 0) * 5 + 0.000001), 1)"
+    condition     = one([for q in aws_cloudwatch_metric_alarm.metrics_missing[0].metric_query : q.expression if q.id == "missing"]) == "IF(FILL(running, 0) > 0, (FILL(running, 0) * 5 - FILL(samples, 0)) / 5, 0)"
     error_message = "heartbeat samples are counted against running tasks, so one task's dead collector shows"
   }
 }

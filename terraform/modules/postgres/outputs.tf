@@ -24,9 +24,10 @@ output "database_url_secret" {
 }
 
 output "ca_bundle" {
-  description = "For the service module's ca_bundle input."
+  description = "For the service module's ca_bundle input. Pinned to the version this apply wrote, so a changed bundle changes the task definition and replaces running tasks."
   value = {
     secret_arn = aws_secretsmanager_secret.ca_bundle.arn
+    version_id = aws_secretsmanager_secret_version.ca_bundle.version_id
     path       = var.ca_bundle_path
   }
 }

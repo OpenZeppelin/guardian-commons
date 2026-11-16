@@ -98,9 +98,10 @@ variable "secrets" {
 }
 
 variable "ca_bundle" {
-  description = "A PEM bundle (from modules/postgres `ca_bundle`) written by an init container to a read-only volume at `path` before the server starts."
+  description = "A PEM bundle (from modules/postgres `ca_bundle`) written by an init container to a read-only volume at `path` before the server starts. With version_id, the task reads that version, so a new bundle replaces running tasks."
   type = object({
     secret_arn = string
+    version_id = optional(string)
     path       = string
   })
   default = null
