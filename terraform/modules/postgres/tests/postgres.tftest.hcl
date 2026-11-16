@@ -88,3 +88,31 @@ run "immediate_secret_deletion_is_refused" {
   }
   expect_failures = [var.secret_recovery_window_days]
 }
+
+run "max_connections_follows_the_instance_class" {
+  command = plan
+  assert {
+    condition     = output.max_connections == 180 && one([for p in aws_db_parameter_group.this.parameter : p.value if p.name == "max_connections"]) == "180"
+    error_message = "db.t4g.small gets at most RDS's default, set explicitly"
+  }
+}
+
+run "an_unlisted_class_needs_max_connections" {
+  command = plan
+  variables {
+    instance_class = "db.x2g.large"
+  }
+  expect_failures = [aws_db_parameter_group.this]
+}
+
+run "max_connections_can_be_set" {
+  command = plan
+  variables {
+    instance_class  = "db.x2g.large"
+    max_connections = 1000
+  }
+  assert {
+    condition     = output.max_connections == 1000
+    error_message = "an explicit value wins"
+  }
+}

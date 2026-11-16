@@ -57,6 +57,12 @@ Before a change: `terraform fmt -check -recursive terraform`, then for each
 module and root `terraform init -backend=false`, `validate` and `test`, and
 `terraform/bin/tests/tf-test.sh`.
 
+## The rule for adding local tooling
+
+Code under `observability/` belongs here only if it is the same for every
+product and takes the product's parts (dashboards, scrape target) as inputs.
+Product dashboards stay in the product.
+
 ## Repo rules
 
 - One crate per concern under `crates/`, so a consumer pulls only what it needs.

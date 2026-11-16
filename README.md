@@ -19,6 +19,9 @@ Qualification: `packages/qualification` (`@openzeppelin/guardian-qualification`)
 and `qualification/stack/lib` hold the shared qualification mechanism; see
 [`qualification/README.md`](qualification/README.md).
 
+Local observability: `observability/local` runs Prometheus and Grafana for a
+server's metrics endpoint, with the product's dashboards; see its README.
+
 ## Using a crate
 
 ```toml

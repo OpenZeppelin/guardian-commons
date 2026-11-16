@@ -101,6 +101,9 @@ jobs:
       - name: Test the tf wrapper
         run: terraform/bin/tests/tf-test.sh
 
+      - name: Check the local observability stack
+        run: OBS_DASHBOARDS="$RUNNER_TEMP" docker compose -f observability/local/docker-compose.yml config --quiet
+
   qualification:
     name: Qualification mechanism
     runs-on: ubuntu-latest

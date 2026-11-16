@@ -133,6 +133,33 @@ says what the role may change; `permissions_boundary_arn` caps it.
 | Network | Two or three zones, a NAT per zone (`single_nat_gateway` for throwaway stacks), all-traffic flow logs, the default security group emptied, S3 gateway endpoint |
 | Deletion | `prevent_destroy` on the KMS keys and the state bucket. The database and load balancer rely on deletion protection, turned off by an explicit `throwaway` stack or variable |
 
+## Rotating the database password
+
+Bump `password_version` (modules/postgres) and deploy. One apply generates a
+new password, changes it on the instance, writes a new version of the URL
+secret and, because the service pins that version, rolls out new tasks.
+
+RDS changes the password within seconds of the apply reaching the instance
+(whatever `apply_immediately` says), while the new tasks start minutes later.
+Until they replace the old ones, the old tasks keep the connections they hold
+but cannot open new ones: a task whose pool must grow, a background job that
+opens its own connection, or a task that restarts fails.
+
+There is no way back. A rollback (the circuit breaker, or a deployment alarm)
+restores the previous task definition, which pins the previous URL secret
+version, whose password no longer works: those tasks cannot start and the
+apply fails. The same holds if an apply stops after the instance changed but
+before the service did. The fix is always forward: apply again, so the
+service runs the current secret version.
+
+So: rotate in a quiet period, with the stack's deployment alarms off for that
+apply (the coordinator's `gate_deployments_on_alarms = false`), and watch the
+target alarms until the deployment completes. A zero-downtime rotation would
+need two database users used in turn, which the module does not do yet.
+
+The password is in Terraform state (see Not covered yet), so rotate after
+anyone who could read the state bucket leaves, as well as on a schedule.
+
 ## Compared with Guardian's `infra/`
 
 These modules started from an audit of Guardian's Terraform at `75435797`. The
