@@ -304,3 +304,14 @@ run "a_scrape_interval_the_heartbeat_cannot_count_is_refused" {
   }
   expect_failures = [var.metrics_sidecar]
 }
+
+run "a_pinned_ca_bundle_version_reaches_the_task" {
+  command = plan
+  variables {
+    ca_bundle = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:ca-AbCdEf", version_id = "ca-2", path = "/etc/guardian/tls/rds-ca.pem" }
+  }
+  assert {
+    condition     = contains([for c in jsondecode(aws_ecs_task_definition.this.container_definitions) : c.secrets[0].valueFrom if c.name == "files-init"], "arn:aws:secretsmanager:us-east-1:111122223333:secret:ca-AbCdEf:::ca-2")
+    error_message = "the init container reads the pinned CA bundle version"
+  }
+}

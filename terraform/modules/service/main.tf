@@ -17,7 +17,10 @@ locals {
       : format("%s:%s::%s", f.secret_arn, f.json_key == null ? "" : f.json_key, f.version_id == null ? "" : f.version_id))
       secret_arn = f.secret_arn
     } },
-    var.ca_bundle == null ? {} : { (var.ca_bundle.path) = { value_from = var.ca_bundle.secret_arn, secret_arn = var.ca_bundle.secret_arn } },
+    var.ca_bundle == null ? {} : { (var.ca_bundle.path) = {
+      value_from = var.ca_bundle.version_id == null ? var.ca_bundle.secret_arn : format("%s:::%s", var.ca_bundle.secret_arn, var.ca_bundle.version_id)
+      secret_arn = var.ca_bundle.secret_arn
+    } },
   )
   init_paths = sort(keys(local.init_files))
   # One task volume per directory, mounted writable in the init container and
