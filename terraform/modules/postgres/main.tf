@@ -1,6 +1,27 @@
 locals {
   identifier = "${var.name}-postgres"
   log_types  = ["postgresql", "upgrade"]
+
+  # Memory (GiB) of the common Graviton classes. max_connections is set
+  # explicitly from it, so a product can check pool size times tasks against a
+  # known number instead of RDS's formula hidden in the default parameter group.
+  class_memory_gib = {
+    "db.t4g.micro"  = 1, "db.t4g.small" = 2, "db.t4g.medium" = 4, "db.t4g.large" = 8,
+    "db.t4g.xlarge" = 16, "db.t4g.2xlarge" = 32,
+    "db.m6g.large"  = 8, "db.m6g.xlarge" = 16, "db.m6g.2xlarge" = 32, "db.m6g.4xlarge" = 64,
+    "db.m7g.large"  = 8, "db.m7g.xlarge" = 16, "db.m7g.2xlarge" = 32, "db.m7g.4xlarge" = 64,
+    "db.r6g.large"  = 16, "db.r6g.xlarge" = 32, "db.r6g.2xlarge" = 64,
+    "db.r7g.large"  = 16, "db.r7g.xlarge" = 32, "db.r7g.2xlarge" = 64,
+  }
+  # RDS's default is LEAST(DBInstanceClassMemory / 9531392, 5000), where
+  # DBInstanceClassMemory is the class memory minus what the OS and RDS
+  # reserve, a larger share on small classes. 80% of nominal stays at or below
+  # AWS's figure on every class here (about 180 on db.t4g.small).
+  max_connections = coalesce(
+    var.max_connections,
+    try(min(5000, floor(local.class_memory_gib[var.instance_class] * 1073741824 * 0.8 / 9531392)), null),
+    0,
+  )
 }
 
 # Clients join this group; the database group admits it and nothing else.
@@ -74,9 +95,22 @@ resource "aws_db_parameter_group" "this" {
     name  = "log_disconnections"
     value = "1"
   }
+  # Static: takes effect at the instance's next reboot. With apply_immediately
+  # off, an instance class change (which reboots) also waits for the
+  # maintenance window, so after raising either, the output describes the
+  # instance only once that has happened.
+  parameter {
+    name         = "max_connections"
+    value        = tostring(local.max_connections)
+    apply_method = "pending-reboot"
+  }
 
   lifecycle {
     create_before_destroy = true
+    precondition {
+      condition     = local.max_connections > 0
+      error_message = "instance_class ${var.instance_class} is not in this module's memory table; set max_connections."
+    }
   }
 }
 

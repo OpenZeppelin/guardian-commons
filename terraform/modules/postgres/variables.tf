@@ -55,6 +55,16 @@ variable "instance_class" {
   default = "db.t4g.small"
 }
 
+variable "max_connections" {
+  description = "Postgres max_connections. null derives it from instance_class's memory, at or below RDS's default (about 180 on db.t4g.small); required for a class this module does not list. Three are reserved for superusers."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.max_connections == null || (try(var.max_connections, 0) >= 25 && try(var.max_connections, 0) <= 5000)
+    error_message = "max_connections must be between 25 and 5000."
+  }
+}
+
 variable "allocated_storage_gb" {
   type    = number
   default = 20

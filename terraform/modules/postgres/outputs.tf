@@ -30,3 +30,8 @@ output "ca_bundle" {
     path       = var.ca_bundle_path
   }
 }
+
+output "max_connections" {
+  description = "Postgres max_connections as configured: in effect after the instance's next reboot (and, for a class change, after the maintenance window). Clients may use this minus 3 (superuser reserve) minus their own operator sessions."
+  value       = local.max_connections
+}

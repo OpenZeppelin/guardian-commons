@@ -1,0 +1,76 @@
+# Local Prometheus and Grafana for any Guardian server's metrics endpoint. The
+# product brings its dashboards and points the scrape at its server:
+#
+#   OBS_DASHBOARDS=/abs/path/to/product/dashboards \
+#   OBS_TARGET=host.docker.internal:9464 OBS_BEARER_TOKEN=... \
+#   docker compose -p <product>-observability up -d
+#
+# Grafana: http://127.0.0.1:${GRAFANA_PORT:-3001} (anonymous admin, local
+# only). Prometheus: http://127.0.0.1:${PROMETHEUS_PORT:-9090}. Both bind
+# loopback only: never expose this stack.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    # The scrape target comes from the environment; Prometheus does not expand
+    # variables in its configuration, so the file is written at start.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        auth=""
+        if [ -n "$$OBS_BEARER_TOKEN" ]; then
+          printf '%s' "$$OBS_BEARER_TOKEN" > /tmp/token
+          auth="    authorization:
+              type: Bearer
+              credentials_file: /tmp/token"
+        fi
+        cat > /tmp/prometheus.yml <<CONFIG
+        global:
+          scrape_interval: 15s
+          evaluation_interval: 15s
+        scrape_configs:
+          - job_name: $$OBS_JOB
+            metrics_path: $$OBS_METRICS_PATH
+            static_configs:
+              - targets: ["$$OBS_TARGET"]
+        $$auth
+        CONFIG
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus
+    environment:
+      OBS_JOB: ${OBS_JOB:-server}
+      OBS_TARGET: ${OBS_TARGET:-host.docker.internal:9464}
+      OBS_METRICS_PATH: ${OBS_METRICS_PATH:-/metrics}
+      OBS_BEARER_TOKEN: ${OBS_BEARER_TOKEN:-}
+    extra_hosts:
+      # Docker Desktop provides host.docker.internal; Linux needs the mapping.
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${OBS_DASHBOARDS:?set OBS_DASHBOARDS to the product's dashboards directory}:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    environment:
+      # Local viewing without a login. Never on a Grafana anyone else reaches.
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    depends_on:
+      - prometheus
+
+volumes:
+  prometheus-data:
+  grafana-data:
