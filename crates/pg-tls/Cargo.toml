@@ -11,5 +11,7 @@ publish.workspace = true
 [dependencies]
 percent-encoding.workspace = true
 rustls.workspace = true
-rustls-pemfile.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

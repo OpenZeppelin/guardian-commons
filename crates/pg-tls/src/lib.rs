@@ -19,6 +19,7 @@ use std::sync::{Arc, Once};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
@@ -248,8 +249,7 @@ pub fn async_url(database_url: &str, plan: &TlsPlan) -> Result<String, String> {
 fn load_root_store(ca_path: &str) -> Result<RootCertStore, String> {
     let file = std::fs::File::open(ca_path)
         .map_err(|error| format!("cannot open CA bundle '{ca_path}': {error}"))?;
-    let mut reader = std::io::BufReader::new(file);
-    let certs = rustls_pemfile::certs(&mut reader)
+    let certs = CertificateDer::pem_reader_iter(std::io::BufReader::new(file))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("cannot parse CA bundle '{ca_path}': {error}"))?;
     if certs.is_empty() {
@@ -479,6 +479,49 @@ mod tests {
         })
         .unwrap_err();
         assert!(missing.contains("cannot open CA bundle"));
+    }
+
+    /// A self-signed P-256 certificate (no key kept), only for parsing.
+    const TEST_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBnDCCAUGgAwIBAgIUL800zlUqhyCby9JGhiDlGoHRbtowCgYIKoZIzj0EAwIw\nIjEgMB4GA1UEAwwXZ3VhcmRpYW4tcGctdGxzIHRlc3QgQ0EwIBcNMjYxMjAxMDk0\nMzE5WhgPMjEyNjExMDcwOTQzMTlaMCIxIDAeBgNVBAMMF2d1YXJkaWFuLXBnLXRs\ncyB0ZXN0IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwQyypMKqSnTHDsuf\nIrqeoel8sSrc8fRzbzddXmT8riJX4bYw31KG8dbZAUzhorQK6kFa4V4y+5kQoVwL\nx0dEIKNTMFEwHQYDVR0OBBYEFLV+0Un2Ip0Vkj0aStQeFM6PCL0eMB8GA1UdIwQY\nMBaAFLV+0Un2Ip0Vkj0aStQeFM6PCL0eMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZI\nzj0EAwIDSQAwRgIhAMPysfju9l9uatoYJa0RFCaQIJvQQMKkN4Vi1AxjnfVZAiEA\n1Fx4rUCPiMuia/MVacm91G35UXVpr3x3sQRS1FkB5rg=\n-----END CERTIFICATE-----\n";
+
+    fn bundle(contents: &str) -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ca.pem");
+        std::fs::write(&path, contents).unwrap();
+        (dir, path.to_str().unwrap().to_owned())
+    }
+
+    fn verify_full(ca_path: String) -> Result<Option<Arc<ClientConfig>>, String> {
+        client_config(&TlsPlan::Verify {
+            level: VerifyLevel::Full,
+            ca_path,
+        })
+    }
+
+    #[test]
+    fn a_ca_bundle_is_read_and_a_useless_one_refused() {
+        // Text around the certificate, as bundles often carry, is skipped.
+        let (_dir, path) = bundle(&format!("# test bundle\n{TEST_CA}"));
+        assert!(verify_full(path).unwrap().is_some());
+
+        let (_dir, path) = bundle("no certificates here\n");
+        assert!(
+            verify_full(path)
+                .unwrap_err()
+                .contains("contains no certificates")
+        );
+
+        let (_dir, path) =
+            bundle("-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n");
+        assert!(
+            verify_full(path)
+                .unwrap_err()
+                .contains("cannot parse CA bundle")
+        );
+
+        let truncated = TEST_CA.replace("-----END CERTIFICATE-----\n", "");
+        let (_dir, path) = bundle(&truncated);
+        assert!(verify_full(path).is_err());
     }
 
     #[test]

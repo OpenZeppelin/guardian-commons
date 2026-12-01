@@ -25,8 +25,11 @@ server's metrics endpoint, with the product's dashboards; see its README.
 ## Using a crate
 
 ```toml
-guardian-secret = { git = "https://github.com/OpenZeppelin/guardian-commons", tag = "secret-v0.1.0" }
+guardian-secret = { git = "https://github.com/OpenZeppelin/guardian-commons", rev = "<commit sha>" }
 ```
+
+Crates are not published to crates.io; pin a commit. Releases will be tags
+`<crate>-vX.Y.Z` (for example `secret-v0.1.0`); none is cut yet.
 
 To work on this repo and a consumer at once, add an uncommitted override to the
 consumer's `Cargo.toml`:
@@ -36,5 +39,5 @@ consumer's `Cargo.toml`:
 guardian-secret = { path = "../guardian-commons/crates/secret" }
 ```
 
-The repo is private, so a consumer's CI and image builds need read access
-(see the consumer's workflow for how the token is passed).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks a change needs and
+[SECURITY.md](SECURITY.md) for reporting a vulnerability.
