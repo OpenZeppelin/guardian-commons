@@ -20,12 +20,12 @@
     "smol-toml": "1.9.1"
   },
   "peerDependencies": {
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4 || ^4.1.12"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=22.18.0"

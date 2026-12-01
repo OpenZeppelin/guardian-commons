@@ -13,8 +13,7 @@ Code under `crates/` belongs here only if all three hold:
 3. Its public API exposes no domain or framework types: no Miden, Stellar,
    EVM, axum, tonic or diesel types.
 
-Reject any addition that fails one of them. Such code stays a copy in each
-project, recorded in that project's `PROVENANCE.md`.
+Reject any addition that fails one of them. Such code stays in each project.
 
 Known exclusions: HTTP middleware (body limit, client IP, CORS, rate limit),
 error envelopes, metrics export (the recorder, metric names and the scrape
@@ -67,7 +66,7 @@ Product dashboards stay in the product.
 
 - One crate per concern under `crates/`, so a consumer pulls only what it needs.
 - Toolchain matches the products: edition 2024, Rust 1.98.1.
-- License AGPL-3.0-only; record where copied code came from in `PROVENANCE.md`.
+- License AGPL-3.0-only.
 - Tests live with the code. No test may need a product repo.
 - Each crate is versioned on its own. Release by tagging `<crate>-vX.Y.Z`
   (for example `secret-v0.1.0`).
