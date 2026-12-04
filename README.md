@@ -11,9 +11,9 @@ for what may be added here.
 | `guardian-aws-secrets` | Reads a Secrets Manager secret into a `SecretString`, with bounded timeouts and errors that never carry the value. Uses rustls with ring only: the SDK's default client adds aws-lc-rs, and two rustls providers make `ClientConfig::builder()` panic |
 | `guardian-logging` | Log output for servers: `GUARDIAN_LOG_FORMAT` `text` or `json` (strict), colour codes only on a terminal, HTTP-client and AWS SDK internals never logged whatever `RUST_LOG` says, and an invalid `RUST_LOG` as an error |
 
-Terraform: `terraform/` holds the AWS modules (state backend, network, Postgres,
-ECS service, alerting, GitHub deploy roles) and the `bin/tf` wrapper; see
-[`terraform/README.md`](terraform/README.md).
+Terraform: the AWS modules and the `bin/tf` wrapper moved to the repository
+that deploys the Guardian services (OpenZeppelin/guardian-workflows,
+`terraform/`), next to the stacks that use them.
 
 Qualification: `packages/qualification` (`@openzeppelin/guardian-qualification`)
 and `qualification/stack/lib` hold the shared qualification mechanism; see

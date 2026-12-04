@@ -1,6 +1,6 @@
 ---
 name: commons-change
-description: Make a change in guardian-commons and carry it into the products that use it - decide whether the code belongs here at all, run this repo's checks, commit and push in the right order, then move each consumer's pin (guardian-coordinator's COMMONS_REF) and run that consumer's checks. Use when adding or changing a commons crate, Terraform module, qualification code or local tooling, when moving code from a product into commons, or when a product needs a newer commons commit.
+description: Make a change in guardian-commons and carry it into the products that use it - decide whether the code belongs here at all, run this repo's checks, commit and push in the right order, then move each consumer's pin (guardian-coordinator's COMMONS_REF) and run that consumer's checks. Use when adding or changing a commons crate, qualification code or local tooling, when moving code from a product into commons, or when a product needs a newer commons commit.
 ---
 
 # Commons change
@@ -10,7 +10,7 @@ description: Make a change in guardian-commons and carry it into the products th
 Read `AGENTS.md` first. Runtime code under `crates/` must pass all three
 tests: a bug in it is a security incident, it works unchanged in every
 product, and its public API has no Miden, Stellar, EVM, axum, tonic or diesel
-types. Terraform, qualification code and local tooling have their own rules
+types. Qualification code and local tooling have their own rules
 there ("the same for every product"). Code that fails stays a copy in each
 product, recorded in that product's `PROVENANCE.md`; say so instead of adding
 it.
@@ -22,12 +22,11 @@ Run the checks `AGENTS.md` names for what changed:
 | Changed | Checks |
 |---|---|
 | `crates/` | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace`; the same clippy and test with `--all-features` |
-| `terraform/` | `terraform fmt -check -recursive terraform`; per touched module or root: `terraform init -backend=false`, `validate`, `test`; `terraform/bin/tests/tf-test.sh` |
 | `packages/qualification`, `qualification/` | `npm ci`, `npm run typecheck`, `npm test` in `packages/qualification`; `qualification/stack/tests/harness-test.sh` |
 | `observability/` | `OBS_DASHBOARDS=<dir> docker compose -f observability/local/docker-compose.yml config --quiet` |
 
-A Terraform module guarantee needs a `terraform test` run that proves it,
-including the inputs it refuses. A qualification rule change needs a test
+Terraform modules are not here: they live in guardian-workflows
+(`terraform/`). A qualification rule change needs a test
 showing the old and the new reading.
 
 ## 3. Carry it into the products
@@ -58,8 +57,8 @@ commit their CI, image builds and deploys check out.
 
 - Never change a product's code from this repo's task without saying so;
   the pin bump is the product's change.
-- A breaking change to a crate API or a module input needs every consuming
-  product updated in the same round, or a new crate version or input with the
-  old one kept.
+- A breaking change to a crate API needs every consuming
+  product updated in the same round, or a new crate version with the old one
+  kept.
 - Release tags are `<crate>-vX.Y.Z`, only when a product needs a tagged
   version. Nothing is published to crates.io.

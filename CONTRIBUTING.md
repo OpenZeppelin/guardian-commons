@@ -7,7 +7,7 @@ them privately as `SECURITY.md` describes.
 ## What belongs here
 
 Code shared by the Guardian projects: security-critical Rust crates
-(`crates/`), AWS Terraform modules (`terraform/`), the qualification
+(`crates/`), the qualification
 mechanism (`packages/qualification`, `qualification/`) and local tooling
 (`observability/`). `AGENTS.md` has the rule for each: code goes here only if
 every consuming project uses it unchanged, and a crate only if a bug in it is
@@ -18,7 +18,6 @@ a security incident and its API exposes no chain or framework types.
 | Change touches | Run |
 |---|---|
 | `crates/` | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features` |
-| `terraform/` | `terraform fmt -check -recursive terraform`, then in each module and root `terraform init -backend=false`, `validate` and `test`; `terraform/bin/tests/tf-test.sh` |
 | `packages/qualification`, `qualification/` | `npm ci`, `npm run typecheck` and `npm test` in `packages/qualification`; `qualification/stack/tests/harness-test.sh` |
 | `observability/` | `OBS_DASHBOARDS=$(mktemp -d) docker compose -f observability/local/docker-compose.yml config --quiet` |
 | any dependency | `cargo deny check` (RustSec advisories, licenses, sources; accepted advisories are in `deny.toml` with the reason) and `npm audit` in `packages/qualification` |
